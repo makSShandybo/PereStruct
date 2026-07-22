@@ -23,9 +23,9 @@ We evaluate PereStruct against state-of-the-art vision-language models (VLMs) on
 
 | Model | BLEU ↑ | ROUGE-1 ↑ | ROUGE-2 ↑ | ROUGE-L ↑ |
 |:---|:---|:---|:---|:---|
-| Qwen3.6-35B-A3B | 0.1189 | 0.3935 | 0.1741 | 0.2838 |
-| Qwen3.6-Plus | 0.3368 | 0.6284 | 0.3657 | 0.4875 |
-| **PereStruct** | **0.9587** | **0.9613** | **0.9122** | **0.9160** |
+| Qwen3.6-35B-A3B | 0.0899 | 0.3027 | 0.1318 | 0.1743 |
+| Qwen3.6-Plus | 0.2835 | 0.5296 | 0.3523 | 0.3652 |
+| **PereStruct** | **0.9612** | **0.9831** | **0.9695** | **0.9416** |
 
 ## Datasets
 
@@ -68,6 +68,7 @@ PereStruct/
 git clone https://github.com/makSShandybo/PereStruct
 cd PereStruct
 conda create -n perestruct python=3.12
+conda activate perestruct
 ```
 
 ### 2. Install Dependencies
