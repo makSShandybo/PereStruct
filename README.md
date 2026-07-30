@@ -89,10 +89,10 @@ Create a `.env` file based on the `env_example` template.
 Run test.ipynb:
 
 ```python
-from perestruct import run_full_pipeline
+from perestruct import parse_papers
 
 # Run processing
-result_path = run_full_pipeline(
+result_path = parse_papers(
     images_dir="./data/newspapers",      # Folder with source JPGs
     output_dir="./results",              # Where to save results
     threshold=0.5,                       # Article assembly sensitivity threshold
