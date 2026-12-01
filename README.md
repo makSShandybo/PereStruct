@@ -1,137 +1,126 @@
 [![arXiv](https://img.shields.io/badge/arXiv-Paper-red?logo=arxiv&logoColor=red)](http://arxiv.org/abs/2606.07661)
 
-# PereStruct: Multimodal Semantic Assembly For Robust Historical Document Parsing
+# PereStruct: a benchmark for article-level reconstruction of historical newspaper pages
 
-Automated pipeline for processing scanned pages of Soviet newspapers. The project solves the problem of extracting individual articles from continuous page text, using a combination of computer vision (YOLO), optical character recognition (OCR) and language model (YandexGPT) for error correction, as well as custom machine learning models for semantic article assembly.
+PereStruct is two things under one name:
 
-## Features
+* **a benchmark**: scanned pages of Soviet newspapers of 1934-1969 (*Pravda*, *Izvestiya*, *Vechernyaya Moskva*, *Literaturnaya Gazeta*, *Moskovsky Komsomolets*) with block boxes and types, human-revised text of every block, expert block-to-article mappings and the reading order inside every article;
+* **a modular system** that runs locally and turns a page scan into its articles: layout detection, block recognition with a fine-tuned 8B vision-language model, and pairwise block linkage.
 
-1. **Block Detection (YOLO):** Automatic detection of headers and text blocks on images.
-2. **Text Recognition (OCR):** Text extraction using Yandex Cloud OCR.
-3. **Text Correction (LLM):** Correction of recognition errors (typos, word breaks) using YandexGPT while preserving historical stylistics.
-4. **Article Assembly:** Combining scattered blocks into logical articles based on:
-   * Semantic text similarity (TF-IDF).
-   * Geometric block placement.
-   * Visual features (YOLO Embeddings).
-5. **Visualization:** Generation of images with articles marked in different colors.
+The task: the input is the page scan alone, the output is the list of the articles of the page as text. Systems are scored on the text of the articles.
 
 ![PereStruct predictions](media/predictions.jpg)
 
-## Comparison with Vision-Language Models
+## Results
 
-We evaluate PereStruct against state-of-the-art vision-language models (VLMs) on end-to-end article extraction from raw images to structured Markdown. PereStruct substantially outperforms both Qwen3.6-35B-A3B (35B parameters) and Qwen3.6-Plus (billion-scale proprietary model) across all metrics.
+Test part: 15 pages, 223 reference articles, one run per system; every setting was chosen on the 8 validation pages. *Article BLEU* compares every reference article with the most similar predicted article; *strict article BLEU* matches articles one to one and also penalises merged and spare articles.
 
-| Model | BLEU ↑ | ROUGE-1 ↑ | ROUGE-2 ↑ | ROUGE-L ↑ |
-|:---|:---|:---|:---|:---|
-| Qwen3.6-35B-A3B | 0.1189 | 0.3935 | 0.1741 | 0.2838 |
-| Qwen3.6-Plus | 0.3368 | 0.6284 | 0.3657 | 0.4875 |
-| **PereStruct** | **0.9587** | **0.9613** | **0.9122** | **0.9160** |
+| System | Kind | Article BLEU | Strict article BLEU | Articles reconstructed | Page BLEU |
+|:---|:---|---:|---:|---:|---:|
+| Qwen4-Max | VLM | 0.832 | 0.725 | 79.7 % | 0.956 |
+| GPT-6.2 Sol | VLM | 0.831 | 0.723 | 77.4 % | 0.967 |
+| **PereStruct** | modular, local | 0.776 | 0.673 | 65.0 % | 0.956 |
+| dots.mocr + heading cut | parser, local | 0.776 | 0.627 | 66.9 % | 0.837 |
+| Claude Opus 5.5 | VLM | 0.761 | 0.733 | 71.6 % | 0.850 |
+| Gemini 4 Neon | VLM | 0.623 | 0.544 | 28.9 % | 0.774 |
+| Gemini 3.8 Flash | VLM | 0.608 | 0.567 | 35.7 % | 0.788 |
+| PaddleOCR-VL 1.6 + heading cut | parser, local | 0.596 | 0.450 | 24.4 % | 0.728 |
+| MinerU + heading cut | parser, local | 0.558 | 0.441 | 29.0 % | 0.779 |
+
+The full table (eleven VLMs, ten parsers), confidence intervals, settings of every run and the failures are in
+[experiments/vlm/PROTOCOL.md](experiments/vlm/PROTOCOL.md) and [experiments/parsers/PROTOCOL.md](experiments/parsers/PROTOCOL.md).
+PereStruct and dots.mocr cannot be separated on 15 pages (difference in article BLEU -0.001, 95 % interval [-0.062, +0.062]).
+
+![Reconstruction curve](media/fig_reconstruction_curve_test_log.png)
+
+## The system
+
+1. **Layout detection.** DocLayout-YOLO, adapted on 1,426 Soviet newspaper pages and fine-tuned on the training pages of the benchmark.
+2. **Text recognition.** Every title and text block is read separately by Qwen3-VL-8B fine-tuned on block crops; the output is cleaned by fixed rules only, with no language-model correction.
+3. **Article assembly.** A gradient-boosted classifier scores every pair of blocks (TF-IDF of the texts, geometry, a visual embedding of the crop covering both blocks, printed separator rules); average-linkage clustering forms the articles and a second pairwise model orders the blocks inside an article.
+
+![Pipeline](media/fig_pipeline.png)
 
 ## Datasets
 
-This repository provides two datasets to support research on historical document parsing:
-
-* **PereStruct Benchmark**: An annotated dataset of Soviet newspaper pages with ground-truth article groupings and corrected OCR texts for evaluation and testing.
-* **YOLO Training Dataset**: Pre-processed layout detection data formatted for DocLayout-YOLO training, pre-split into train/validation/test sets. Available on [Zenodo](https://zenodo.org/records/20607645).
+* **PereStruct benchmark** (`perestruct_benchmark/`): 93 public pages, split into 70 training, 8 validation and 15 test pages (`split.json`). The data are released under CC BY 4.0.
+* **Layout corpus**: 599 public pages in YOLO format for detector pre-training, on [Zenodo](https://zenodo.org/records/20607645).
 
 ![PereStruct Benchmark](media/bench.jpg)
-**PereStruct Benchmark Visualization**
 
-## Project Structure
+## Project structure
 
 ```text
 PereStruct/
-├── perestruct/          
-│   ├── __init__.py         
-│   ├── yolo.py                 # Block detection
-│   ├── ocr.py                  # Text recognition
-│   ├── correction.py           # LLM-based correction
-│   ├── get_articles.py         # Article assembly and visualization
-│   ├── pipeline.py             # Full pipeline
-│   └── model/                  # Trained models directory
-│       └── *.py                # Model modules
-├── test/                       # Example images for testing
-├── perestruct_benchmark/          
-│   ├── images/                     # .jpg images
-│   ├── evaluation/                 # Benchmarking results
-│   └── dataset_reindexed.json      # Benchmark data
-├── perestruct_classifier_train/    # Code for model training
-├── requirements.txt                # Dependencies
+├── perestruct/                  # the system
+│   ├── yolo.py                  # layout detection
+│   ├── ocr.py                   # block recognition (local MLX model, or a vLLM server)
+│   ├── textpost.py              # rule-based clean-up of the recognised text
+│   ├── features.py              # geometric features, text normalisation
+│   ├── assemble.py              # article assembly and reading order
+│   ├── separators.py            # printed separator rules
+│   ├── visualize.py             # picture of a page with its articles
+│   ├── pipeline.py              # the whole pipeline
+│   └── model/                   # detector and assembly models
+├── perestruct_benchmark/
+│   ├── images/                  # page scans (.jpg)
+│   ├── dataset.json             # annotation
+│   └── split.json               # train / validation / test pages
+├── experiments/                 # training, evaluation and run protocols
+│   ├── score.py                 # scores of every system in results/
+│   ├── outcomes.py              # what happens to every reference article (reconstructed, merged, split, lost)
+│   ├── export.py                # writes the answers of a system in the format of results/
+│   ├── system/                  # PereStruct on the benchmark pages
+│   ├── vlm/                     # vision-language models: runs, PROTOCOL.md
+│   ├── parsers/                 # open-source parsers: runs, PROTOCOL.md
+│   └── assembly/, detector/, ocr/   # training and evaluation of the stages
+├── results/                     # final answers of all systems on the validation and test pages
+│   └── <system>/<page>.md       # predicted articles of one page, separated by a line "====="
+├── requirements.txt
 └── README.md
 ```
 
 ## Installation
 
-### 1. Environment Setup
-
 ```bash
 git clone https://github.com/makSShandybo/PereStruct
 cd PereStruct
 conda create -n perestruct python=3.12
-```
-
-### 2. Install Dependencies
-
-```bash
+conda activate perestruct
 pip install -r requirements.txt
 ```
 
-### 3. Configure API Keys
+No API key is needed for the default configuration.
 
-Yandex Cloud keys are required for OCR and correction.
-Create a `.env` file based on the `env_example` template.
+The weights of the fine-tuned recogniser are on Hugging Face: [makSShan/PereStruct](https://huggingface.co/makSShan/PereStruct). Download the 4-bit MLX build and point `PERESTRUCT_OCR_MODEL` to it:
+
+```bash
+hf download makSShan/PereStruct --include "qwen3-vl-8b-ft-x1.5-mlx-4bit/*" --local-dir weights
+export PERESTRUCT_OCR_MODEL=$PWD/weights/qwen3-vl-8b-ft-x1.5-mlx-4bit
+```
+ The detector and the assembly models are in `perestruct/model/`.
 
 ## Usage
 
-### Quick Start
-
-Run test.ipynb:
-
 ```python
-from perestruct import run_full_pipeline
+from perestruct import parse_papers
 
-# Run processing
-result_path = run_full_pipeline(
-    images_dir="./data/newspapers",      # Folder with source JPGs
-    output_dir="./results",              # Where to save results
-    threshold=0.5,                       # Article assembly sensitivity threshold
-    keep_intermediate=False              # True to save JSON for each stage
-)
-
-print(f"Processing complete!")
-```
-
-### Step-by-Step Execution
-
-If you need to control each stage separately (step_by_step.ipynb):
-
-```python
-from perestruct.yolo import get_yolo_boxes
-from perestruct.ocr import run_ocr
-from perestruct.correction import run_correction
-from perestruct.get_articles import ArticleAssembler
-
-# 1. Detection
-boxes = get_yolo_boxes('data/images')
-
-# 2. OCR
-run_ocr(boxes, output_file='step_ocr.json')
-
-# 3. Correction
-run_correction(input_path='step_ocr.json', output_path='step_corrected.json')
-
-# 4. Assembly
-assembler = ArticleAssembler(threshold=0.5)
-assembler.process_file(
-    input_json_path='step_corrected.json',
-    output_json_path='final_result.json',
-    viz_output_dir='viz_output'
+result_path = parse_papers(
+    images_dir="./data/newspapers",   # folder with page scans (.jpg)
+    output_dir="./results",           # final JSON and visualisations
+    keep_intermediate=False,          # True keeps the JSON of every stage
 )
 ```
 
-## Output Format
+Recognition back ends (`ocr_backend`):
 
-The final JSON file contains a list of pages. Each page has a list of blocks with an added `article_id` field:
+* `"local-ft"` (default): the fine-tuned Qwen3-VL-8B, 4-bit MLX build, on Apple Silicon. The path to the weights is taken from `PERESTRUCT_OCR_MODEL` (default `perestruct/model/qwen3-vl-8b-ft-x1.5-4bit`).
+* `"local"`: the same open model without fine-tuning.
+* On a CUDA machine the fine-tuned model can be served with vLLM and called through `perestruct.ocr.run_ocr_server`.
+
+## Output format
+
+The final JSON file is a list of pages; every title and text block has the recognised text, the article it belongs to and its position in the article:
 
 ```json
 [
@@ -142,112 +131,73 @@ The final JSON file contains a list of pages. Each page has a list of blocks wit
         "index": 0,
         "box_type": "title",
         "box_coord": {"x1": 0.1, "y1": 0.1, "x2": 0.9, "y2": 0.2},
-        "text": "Original ocr text...",
-        "text_corrected": "Corrected text...",
-        "article_id": 0  <-- Article number this block belongs to
-      },
-      ...
+        "text": "recognised text",
+        "text_clean": "text after rule-based clean-up",
+        "article_id": 0,
+        "order": 0
+      }
     ]
   }
 ]
 ```
 
-## Configuration and Parameters
+## Benchmark format
 
-| Parameter | Description | Default |
-| :--- | :--- | :--- |
-| `threshold` | Clustering threshold. Higher values (closer to 1.0) make the model stricter about merging blocks (more articles, but smaller). Lower values produce larger articles. | `0.5` |
-
-
-## PereStruct Benchmark
-
-The benchmark dataset follows a hierarchical JSON format representing newspaper pages and their annotated text blocks:
+`perestruct_benchmark/dataset.json` has the fields `note` and `pages`. A page:
 
 ```json
-[
-  {
-    "img_path": "1.jpg",
-    "w": 4958,
-    "h": 6808,
-    "labels": [
-      {
-        "index": 0,
-        "box_coord": {
-          "x1": 0.846718,
-          "y1": 0.53378,
-          "x2": 0.980564,
-          "y2": 0.62904
-        },
-        "box_type": "plain text",
-        "article": "15",
-        "text": "Raw OCR text with line breaks...",
-        "text_corrected": "Cleaned and corrected text..."
-      },
-      ...
-    ],
-    "articles": {
-      "15": [0, 15, 29, 73, ...],
-      "1": [5, 6, 7, ...],
-      ...
+{
+  "img_path": "1.jpg",
+  "w": 4958,
+  "h": 6808,
+  "split": "train",
+  "public": true,
+  "labels": [
+    {
+      "index": 0,
+      "box_coord": {"x1": 0.846718, "y1": 0.53378, "x2": 0.980564, "y2": 0.62904},
+      "box_type": "plain text",
+      "article": "15",
+      "text": "raw recognition output with line breaks",
+      "text_clean": "reference text of the block"
     }
-  },
-  ...
-]
+  ],
+  "articles": {
+    "15": [89, 73, 15, 0, 29, 87]
+  }
+}
 ```
 
-### Field Descriptions
+* `box_coord`: normalised coordinates, (0, 0) is the top-left corner; pixels are `x1 * w`, `y1 * h`.
+* `box_type`: `title`, `plain text`, `figure`, `figure caption` and a few rare types.
+* `article`: identifier of the article of the block; `?` marks blocks that belong to no article.
+* `text`: the raw OCR output the annotation started from, with line breaks.
+* `text_clean`: the reference text, human-revised: running text without the line breaks of the print.
+* `articles`: for every article, the indices of its blocks **in reading order**.
+* `split`: `train`, `val` or `test`.
 
-**Page Level:**
-- `img_path` — Filename of the source image (e.g., "1.jpg")
-- `w`, `h` — Image dimensions in pixels (width, height)
-- `labels` — Array of detected text blocks
-- `articles` — Mapping of article IDs to arrays of block indices belonging to that article
+## Results of all systems
 
-**Block Level (within `labels`):**
-- `index` — Unique block identifier (integer, sequential per page)
-- `box_coord` — Normalized bounding box coordinates (0.0 to 1.0):
-  - `x1`, `y1` — Top-left corner (normalized)
-  - `x2`, `y2` — Bottom-right corner (normalized)
-- `box_type` — Block category: `"plain text"`, `"title"`, `"figure"`, etc.
-- `article` — Article ID (string) that this block belongs to; blocks sharing the same ID form one article (if Article ID = ? - block does not belong to any article)
-- `text` — Raw OCR output (may contain line breaks `\n`, hyphens, artifacts)
-- `text_corrected` — LLM-corrected text (cleaned line breaks, fixed hyphenation, preserved historical style)
+`results/` holds the final answer of every system for every validation and test page, all in one format: `results/<system>/<page>.md` is the list of predicted articles of the page, separated by a line `=====` (headlines as Markdown headings). For the parsers the page Markdown is already cut into articles before every heading.
 
-### Coordinate System
-
-All coordinates are normalized to image dimensions:
-- `(0.0, 0.0)` = Top-left corner
-- `(1.0, 1.0)` = Bottom-right corner
-- To get pixel values: `x_pixel = x1 * w`, `y_pixel = y1 * h`
-
-### Article Grouping
-
-The `articles` object provides ground-truth clustering:
-- Keys are article IDs (strings)
-- Values are arrays of block indices belonging to that article
-- Blocks with the same `article` field value in the labels array belong to the same logical article
-- Used for training positive/negative pairs in the classification models
-
-## Evaluation Data Structure
-
-The `evaluation/` folder inside perestruct_benchmark contains benchmark data and results for model comparison:
-
-```
-PereStruct/
-└── perestruct_benchmark/  
-    └── evaluation/
-        ├── splitted_data.json          # Source data with train/test/val splits
-        ├── src_images/                 # Test set images 
-        ├── MD/                         # Reference ground-truth Markdown files
-        ├── PereStruct/                 # PereStruct model outputs
-        │   ├── *.md                    # Reconstructed articles in Markdown
-        │   └──── results/ 
-        │         ├── final_result.json # Final PereStruct predictions for test set                
-        │         └── visualizations/   # Visualization of predictions in .jpg format
-        └── Qwen/                       # Qwen model baseline results
-            └── *.md                    # Markdown outputs from Qwen model
+```bash
+python experiments/score.py test                 # all systems: article BLEU, strict article BLEU with intervals, page scores
+python experiments/score.py test perestruct      # one system
+python experiments/outcomes.py test              # outcome of every reference article for the leading systems
 ```
 
+To compare a new system, write its answers to `results/<name>/` in the same format and run `score.py`.
+
+To run the systems of the paper again (their intermediate files go to `work/`, which is not in git):
+
+```bash
+python experiments/system/evaluate.py run --split test && python experiments/export.py perestruct --split test
+python experiments/vlm/vlm_bench.py run --model qwen/qwen4-max --split test --reasoning low     # needs OPENROUTER_API_KEY
+python experiments/export.py vlm --split test --run qwen__qwen4-max/p1_rlow --name qwen4-max
+python experiments/parsers/parsers_bench.py run --parser dots --split test && python experiments/export.py parser --split test --run dots --name dots.mocr
+```
+
+Training code: `experiments/detector/` (detector fine-tuning), `experiments/ocr/server/` (LoRA fine-tuning of the recogniser), `experiments/assembly/` (pair classifiers, reading order).
 
 ## YOLO Training Data
 
@@ -277,3 +227,9 @@ yolo_dataset/
 
 *   **Images:** `.jpg`, `.jpeg` formats.
 *   **Text Language:** Russian (Soviet press).
+
+## License
+
+The code and the detector and assembly models of this repository are released under the GNU Affero General Public License v3.0 (see `LICENSE`); the layout detector builds on DocLayout-YOLO, which is distributed under the same licence. The fine-tuned recogniser on Hugging Face is released under Apache-2.0, the licence of its base model.
+
+The benchmark data in `perestruct_benchmark/` (page scans and annotation) are released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): they may be used, shared and adapted freely, with attribution (please cite the paper).

@@ -1,25 +1,19 @@
+"""Recognition of the text blocks: an open vision-language model run locally (Apple Silicon, MLX) or through
+an OpenAI-compatible server (vLLM on a CUDA machine)."""
 import base64
 import json
 import os
 import tempfile
-import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-from threading import Lock
+from pathlib import Path
 
 import requests
 from PIL import Image
 from tqdm import tqdm
 
-from .settings import settings
-
-
-API_KEY = settings.ocr_api_key
 OUTPUT_JSON_PATH = "dataset_with_ocr.json"
 OCR_TYPES = {"title", "plain text"}
-MAX_WORKERS = 4
-
-write_lock = Lock()
 
 
 def safe_save_json(data, filepath):
@@ -43,183 +37,125 @@ def safe_save_json(data, filepath):
     os.replace(temp_name, filepath)
 
 
-def call_api(url, data=None, method='POST'):
-    """API request wrapper."""
-    headers = {"Authorization": f"Api-Key {API_KEY}"}
-    url = url.strip()
-
-    try:
-        if method == 'POST':
-            resp = requests.post(url, json=data, headers=headers, timeout=30)
-        elif method == 'GET':
-            resp = requests.get(url, headers=headers, timeout=30)
-        else:
-            raise ValueError("Method must be POST or GET")
-
-        resp.raise_for_status()
-        return resp.json()
-    except requests.exceptions.RequestException as e:
-        raise Exception(f"Network error: {e}")
+LOCAL_OCR_MODEL = "mlx-community/Qwen3-VL-8B-Instruct-4bit"
+LOCAL_OCR_PROMPT = (
+    "Перепиши текст с изображения точно так, как он напечатан: сохраняй орфографию, "
+    "пунктуацию, регистр и разбиение на строки. Ничего не исправляй и не добавляй. "
+    "Выведи только текст."
+)
 
 
-def ocr_async(img_crop):
-    """Send image to async OCR and return operation ID."""
-    buffer = BytesIO()
-    img_crop.save(buffer, format="JPEG", quality=100)
-    image_bytes = buffer.getvalue()
-
-    payload = {
-        "mimeType": "image/jpeg",
-        "languageCodes": ["ru"],
-        "model": "page",
-        "content": base64.b64encode(image_bytes).decode('utf-8')
-    }
-
-    res = call_api(
-        "https://ocr.api.cloud.yandex.net/ocr/v1/recognizeTextAsync",
-        payload
-    )
-
-    if "id" not in res:
-        raise Exception(f"Failed to create operation: {res}")
-    return res["id"]
+# Qwen3-VL-8B fine-tuned on the training pages of the benchmark (LoRA merged, 4-bit MLX build).
+# Trained on crops upscaled 1.5x (Lanczos) with the prompt below; both must be kept at inference.
+FT_OCR_MODEL = os.environ.get("PERESTRUCT_OCR_MODEL", str(Path(__file__).resolve().parent / "model" / "qwen3-vl-8b-ft-x1.5-4bit"))
+FT_OCR_PROMPT = (
+    "Перепиши текст с изображения точно так, как он напечатан, одной строкой: слова, перенесённые "
+    "на следующую строку, соединяй; орфографию, пунктуацию и регистр сохраняй. Ничего не исправляй "
+    "и не добавляй. Выведи только текст."
+)
+FT_OCR_SCALE = 1.5
 
 
-def wait_and_get_ocr_result(operation_id):
-    """Wait for operation completion and return text."""
-    status_url = (
-        f"https://operation.api.cloud.yandex.net/operations/{operation_id}"
-    )
-
-    for _ in range(40):
-        try:
-            status = call_api(status_url, method='GET')
-            if status.get("done"):
-                if "error" in status:
-                    raise Exception(f"OCR server error: {status['error']}")
-                break
-        except Exception as e:
-            print(f"Status check error for {operation_id}: {e}")
-        time.sleep(2)
-    else:
-        raise Exception(f"Timeout waiting for operation {operation_id}")
-
-    result_url = (
-        f"https://ocr.api.cloud.yandex.net/ocr/v1/getRecognition?"
-        f"operationId={operation_id}"
-    )
-    result = call_api(result_url, method='GET')
-
-    if "error" in result:
-        raise Exception(f"Result retrieval error: {result['error']}")
-
-    full_text = (
-        result.get("result", {})
-        .get("textAnnotation", {})
-        .get("fullText", "")
-    )
-    return {"raw_recognition": result, "text": full_text}
+def crop_block(img, box):
+    """Crop one block from a PIL image (normalised box coordinates)."""
+    w, h = img.size
+    c = box["box_coord"]
+    return img.crop((int(c["x1"] * w), int(c["y1"] * h), int(c["x2"] * w), int(c["y2"] * h)))
 
 
-def process_box_task(box, img_path_str, dataset_ref, output_path):
-    """Process single box: crop, send to OCR, update dataset, save file."""
-    if box.get("text") is not None:
-        return
+def run_ocr_local(yolo_boxes_data, output_file=OUTPUT_JSON_PATH, model_repo=LOCAL_OCR_MODEL,
+                  prompt=LOCAL_OCR_PROMPT, max_tokens=3000, scale=1.0):
+    """OCR of text blocks with an open vision-language model running locally (Apple Silicon, MLX).
 
-    try:
-        with Image.open(img_path_str) as img:
-            img_w, img_h = img.size
+    Default: Qwen3-VL-8B-Instruct, 4-bit (Apache-2.0), selected on the validation pages of the
+    benchmark. No API key and no network access are needed after the weights are downloaded.
+    Resumable: blocks that already have "text" in `output_file` are skipped.
+    """
+    from mlx_vlm import generate, load
+    from mlx_vlm.prompt_utils import apply_chat_template
 
-            x1 = int(box["box_coord"]["x1"] * img_w)
-            y1 = int(box["box_coord"]["y1"] * img_h)
-            x2 = int(box["box_coord"]["x2"] * img_w)
-            y2 = int(box["box_coord"]["y2"] * img_h)
-
-            cropped = img.crop((x1, y1, x2, y2))
-
-            if cropped.width == 0 or cropped.height == 0:
-                ocr_result = {"text": ""}
-            else:
-                op_id = ocr_async(cropped)
-                ocr_result = wait_and_get_ocr_result(op_id)
-
-        with write_lock:
-            box["text"] = ocr_result["text"]
-            safe_save_json(dataset_ref, output_path)
-
-    except Exception as e:
-        print(f"Error processing box ({img_path_str}): {e}")
-        with write_lock:
-            box["text"] = ""
-            safe_save_json(dataset_ref, output_path)
-
-
-def run_ocr(yolo_boxes_data, output_file=OUTPUT_JSON_PATH):
-    """Process YOLO detection results and run OCR on text blocks."""
-    print(f"Starting processing of {len(yolo_boxes_data)} images...")
-
-    dataset = []
+    dataset = yolo_boxes_data
     if os.path.exists(output_file):
         try:
             with open(output_file, "r", encoding="utf-8") as f:
                 dataset = json.load(f)
-            print(
-                f"Found progress file '{output_file}'. "
-                f"Loaded {len(dataset)} pages."
-            )
+            print(f"Found progress file '{output_file}'.")
         except json.JSONDecodeError:
-            print("Progress file corrupted. Creating new one.")
-            dataset = []
+            dataset = yolo_boxes_data
 
-    if not dataset:
-        dataset = yolo_boxes_data
+    model, processor = load(model_repo)
+    chat = apply_chat_template(processor, model.config, prompt, num_images=1)
+    todo = sum(1 for p in dataset for b in p["labels"] if b["box_type"] in OCR_TYPES and b.get("text") is None)
+    print(f"OCR ({model_repo}): {todo} blocks to process")
 
+    with tempfile.TemporaryDirectory() as tmp, tqdm(total=todo, desc="OCR Progress") as bar:
+        crop_file = os.path.join(tmp, "crop.png")
         for page in dataset:
-            for box in page["labels"]:
-                if box["box_type"] in OCR_TYPES:
-                    if "text" not in box:
-                        box["text"] = None
-
-        safe_save_json(dataset, output_file)
-        print(f"Created new progress file: {output_file}")
-
-    tasks = []
-    total_blocks = 0
-
-    for page in dataset:
-        img_path = page["img_path"]
-
-        if not os.path.exists(img_path):
-            print(f"File not found: {img_path}. Skipping page.")
-            continue
-
-        for box in page["labels"]:
-            if box["box_type"] in OCR_TYPES:
-                total_blocks += 1
-                if box.get("text") is None:
-                    tasks.append((box, img_path))
-
-    print(f"Total blocks of type {OCR_TYPES}: {total_blocks}")
-    print(f"Remaining to process: {len(tasks)}")
-
-    if not tasks:
-        print("Everything already processed!")
-        return dataset
-
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-        future_to_info = {
-            executor.submit(
-                process_box_task, box, img_path, dataset, output_file
-            ): (box, img_path)
-            for (box, img_path) in tasks
-        }
-
-        for future in tqdm(
-            as_completed(future_to_info),
-            total=len(future_to_info),
-            desc="OCR Progress"
-        ):
-            pass
-
-    print(f"Done! Results saved to: {output_file}")
+            if not os.path.exists(page["img_path"]):
+                print(f"File not found: {page['img_path']}. Skipping page.")
+                continue
+            with Image.open(page["img_path"]) as img:
+                img = img.convert("RGB")
+                for box in page["labels"]:
+                    if box["box_type"] not in OCR_TYPES or box.get("text") is not None:
+                        continue
+                    crop = crop_block(img, box)
+                    if crop.width == 0 or crop.height == 0:
+                        box["text"] = ""
+                    else:
+                        if scale != 1.0:
+                            crop = crop.resize((max(1, round(crop.width * scale)), max(1, round(crop.height * scale))),
+                                               Image.LANCZOS)
+                        crop.save(crop_file)
+                        res = generate(model, processor, chat, image=[crop_file], max_tokens=max_tokens,
+                                       temperature=0.0, verbose=False)
+                        box["text"] = res.text if hasattr(res, "text") else str(res)
+                    bar.update(1)
+            safe_save_json(dataset, output_file)
     return dataset
+
+
+def run_ocr_server(dataset, url, model, prompt=FT_OCR_PROMPT, scale=FT_OCR_SCALE, max_tokens=3000, workers=16):
+    """OCR of text blocks through an OpenAI-compatible server (vLLM on a CUDA machine) that serves the
+    fine-tuned model in full precision. Same crop, 1.5x Lanczos upscaling, prompt and greedy decoding as the
+    local backend; the blocks of a page are sent concurrently. Fills box["text"] in place."""
+    def one(crop):
+        if crop.width == 0 or crop.height == 0:
+            return ""
+        if scale != 1.0:
+            crop = crop.resize((max(1, round(crop.width * scale)), max(1, round(crop.height * scale))), Image.LANCZOS)
+        buf = BytesIO()
+        crop.save(buf, format="PNG")
+        body = {"model": model, "temperature": 0.0, "max_tokens": max_tokens, "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}},
+            {"type": "text", "text": prompt}]}]}
+        r = requests.post(url.rstrip("/") + "/chat/completions", json=body, timeout=600)
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]["content"]
+
+    with ThreadPoolExecutor(workers) as ex:
+        for page in dataset:
+            with Image.open(page["img_path"]) as img:
+                img = img.convert("RGB")
+                todo = [b for b in page["labels"] if b["box_type"] in OCR_TYPES and b.get("text") is None]
+                crops = [crop_block(img, b) for b in todo]
+            for b, t in zip(todo, ex.map(one, crops)):
+                b["text"] = t
+    return dataset
+
+
+def run_ocr(yolo_boxes_data, output_file=OUTPUT_JSON_PATH, backend="local-ft"):
+    """Run OCR on text blocks. backend: "local-ft" (default: open model fine-tuned on the benchmark's
+    training pages, 4-bit) or "local" (the same model without fine-tuning)."""
+    if backend == "local":
+        return run_ocr_local(yolo_boxes_data, output_file=output_file)
+    if backend == "local-fp":  # the model WITHOUT fine-tuning, with the prompt and the 1.5x upscaling of the fine-tuned one
+        return run_ocr_local(yolo_boxes_data, output_file=output_file, model_repo=LOCAL_OCR_MODEL,
+                             prompt=FT_OCR_PROMPT, scale=FT_OCR_SCALE)
+    if backend == "local-ft":
+        if not Path(FT_OCR_MODEL).exists():
+            raise FileNotFoundError(f"Fine-tuned OCR model not found: {FT_OCR_MODEL}. Put the weights there, set "
+                                    "PERESTRUCT_OCR_MODEL, or use backend=\"local\" (the model without fine-tuning).")
+        return run_ocr_local(yolo_boxes_data, output_file=output_file, model_repo=FT_OCR_MODEL,
+                             prompt=FT_OCR_PROMPT, scale=FT_OCR_SCALE)
+    raise ValueError(f"Unknown OCR backend: {backend}")

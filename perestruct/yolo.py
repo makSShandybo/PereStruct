@@ -220,7 +220,8 @@ def filter_detections(detections: List[Dict]) -> List[Dict]:
     return final_boxes
 
 
-def get_yolo_boxes(image_dir: str, model_weights: str = 'soviet_yolo.pt') -> List[Dict]:
+def get_yolo_boxes(image_dir: str, model_weights: str = 'model/layout_detector.pt', imgsz: int = 1024,
+                   conf: float = 0.15, device: str = "cpu") -> List[Dict]:
     """Run YOLO detection on all images in the specified directory."""
     image_files = [f for f in os.listdir(image_dir)]
     image_files.sort()
@@ -243,7 +244,7 @@ def get_yolo_boxes(image_dir: str, model_weights: str = 'soviet_yolo.pt') -> Lis
             print(f"Skipping file: {img_path} (not a .jpg/.jpeg)")
             continue
 
-        results = model.predict(img_path, imgsz=1024, conf=0.15, device="cpu")
+        results = model.predict(img_path, imgsz=imgsz, conf=conf, device=device, max_det=1000)
         detections = json.loads(results[0].tojson(normalize=True))
         filtered_detections = filter_detections(detections)
 
