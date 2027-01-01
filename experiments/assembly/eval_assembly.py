@@ -111,7 +111,7 @@ def main():
     pages, part = load_pages()
     texts = pickle.load(open(OUT / "preprocessed_texts.pkl", "rb"))
     import os
-    mdir = Path(os.environ["PERESTRUCT_MODELS"]).resolve() if os.environ.get("PERESTRUCT_MODELS") else OUT   # models trained elsewhere, applied to this dataset
+    mdir = Path(os.environ["PERESTRUCT_MODELS"]).resolve() if os.environ.get("PERESTRUCT_MODELS") else OUT   # folder with other models
     models = {k: pickle.load(open(mdir / f"{k}_{a.variant}_model.pkl", "rb")) for k in ("text", "title")}
     vecs = {k: pickle.load(open(mdir / f"{k}_vectorizer.pkl", "rb")) for k in ("text", "title")}
     emb = EmbCache(a.emb)

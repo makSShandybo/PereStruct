@@ -1,8 +1,8 @@
-"""Cache the detector 'continuity embedding' for every pair of text blocks of benchmark pages.
+"""Cache the visual embedding of every pair of text blocks of the benchmark pages.
 
 Same definition as perestruct/assemble.py::PairEmbedder (union crop of the
-two boxes + 5 px, resized to 1024x1024, global-average-pooled output of layer 22, 576-d), but batched,
-on MPS/CUDA, and written to disk so that classifier training and ablations never recompute it.
+two boxes + 5 px, resized to 1024x1024, global-average-pooled output of layer 22, 576-d), computed in
+batches and written to disk.
 The embedding depends only on the image, the two boxes and the detector weights.
 
 Output: <out>/<page stem>.npz with `pairs` (n,2 block indices, i<j) and `emb` (n,576 float16).
@@ -23,9 +23,8 @@ TEXT_TYPES = ("plain text", "title")
 
 
 def load_pages():
-    """Block geometry of all 110 pages of benchmark."""
-    import os
-    f = ROOT / "work/own/dataset_own.json" if os.environ.get("PERESTRUCT_OWN") == "1" else ROOT / "perestruct_benchmark/dataset.json"
+    """Block geometry of the benchmark pages."""
+    f = ROOT / "perestruct_benchmark/dataset.json"
     return {p["img_path"]: p for p in json.load(open(f))["pages"]}
 
 

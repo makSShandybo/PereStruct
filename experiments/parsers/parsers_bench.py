@@ -7,14 +7,13 @@ parser lets one choose the language).
 Every parser runs in its own environment (work/parsers/envs/<name>) through its command line; the page
 Markdown it returns is saved untouched in work/parsers/<name>/<page>.json ({"text", "seconds"}).
 
-Scoring. No parser knows what an article is, so the article level needs a rule that we add and that is
-the same for all parsers: the page Markdown is cut before headings. Two rules are reported, the choice
-between them is made on validation per parser:
+Scoring. The parsers do not group text into articles, so the page Markdown is cut before headings, by the
+same rule for all parsers. Two rules are reported, the choice between them is made on validation per parser:
     h1   cut before first-level headings only ("# ");
     any  cut before a heading of any level.
 Before scoring, HTML tags and image links are removed and words hyphenated at a line break are joined
 (the rule of the pipeline, perestruct.textpost.join_lines). The page level needs no rule.
-Pages of the 17 unreleased scans are never processed here (they are all in train; asserted)."""
+Only validation and test pages are processed."""
 import argparse
 import json
 import re
@@ -28,19 +27,20 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "experiments/system"))
 sys.path.insert(0, str(ROOT))
 OUT = ROOT / "work/parsers"
+CONFIGS = Path(__file__).resolve().parent / "configs"
 ENVS = OUT / "envs"
 IMAGES = ROOT / "perestruct_benchmark/images"
 
 
 def sh(cmd, **kw):
-    kw.setdefault("timeout", 3600)  # one hour per page for every parser; a longer run is recorded as an error
+    kw.setdefault("timeout", 3600)  # seconds per page; a longer run is recorded as an error
     r = subprocess.run(cmd, capture_output=True, text=True, **kw)
     if r.returncode:
         raise RuntimeError(f"{cmd[0]} failed ({r.returncode}): {r.stderr[-2000:]}")
     return r
 
 
-# ---- parsers: image path, scratch directory -> page Markdown -------------------------------------------
+# Parsers: image path, scratch directory -> page Markdown
 
 def p_tesseract(img, tmp):
     """Tesseract 5, Russian model, default page segmentation. Plain text: no headings."""
@@ -58,14 +58,14 @@ def p_docling(img, tmp):
 def p_glmocr(img, tmp):
     """GLM-OCR through its SDK (PP-DocLayout-V3 layout + recognition of every region), the official Apple
     Silicon route: a local mlx_vlm.server with mlx-community/GLM-OCR-bf16 on port 8091 must be running.
-    work/parsers/glm_config.yaml is the default config with the cloud mode switched off."""
-    sh([str(ENVS / "glmsdk/bin/glmocr"), "parse", str(img), "--config", str(OUT / "glm_config.yaml"), "--output", str(tmp)])
+    configs/glm_config.yaml is the default config with the cloud mode switched off."""
+    sh([str(ENVS / "glmsdk/bin/glmocr"), "parse", str(img), "--config", str(CONFIGS / "glm_config.yaml"), "--output", str(tmp)])
     return next(tmp.rglob("*.md")).read_text()
 
 
 def mlx_page(model, prompt, img, tmp, **kw):
     cmd = [str(ENVS / "mlx/bin/python"), str(Path(__file__).with_name("mlx_page.py")), "--model", model,
-           "--prompt-file", str(OUT / "prompts" / prompt), "--image", str(img), "--out", str(tmp / "out.txt")]
+           "--prompt-file", str(CONFIGS / prompt), "--image", str(img), "--out", str(tmp / "out.txt")]
     for k, v in kw.items():
         cmd += ["--" + k.replace("_", "-"), str(v)]
     sh(cmd)
@@ -110,8 +110,7 @@ def p_marker(img, tmp):
 
 
 def p_chandra(img, tmp):
-    """Chandra OCR 2, official command line, local model on MPS. The output limit is raised from the
-    default 12 384 tokens, which cuts a newspaper page, to 32 000 (the limit used for the VLMs)."""
+    """Chandra OCR 2, official command line, local model, default output limit (12 384 tokens)."""
     sh([str(ENVS / "chandra/bin/chandra"), str(img), str(tmp), "--method", "hf", "--no-images", "--no-headers-footers"])
     return next(tmp.rglob("*.md")).read_text()
 
@@ -131,14 +130,12 @@ def p_marker_vlm(img, tmp):
 
 
 def p_server(img, tmp):
-    """Run on the user's CUDA server (work/parsers/server_paddleocr_vl), results copied back; only scored here."""
-    raise RuntimeError("this parser runs on the server, see work/parsers/server_paddleocr_vl/README.md")
+    """Run on a CUDA machine with the scripts in experiments/parsers/server/; only scored here."""
+    raise RuntimeError("this parser runs on a CUDA machine, see experiments/parsers/server/")
 
 
 PARSERS = {"paddleocr_vl": p_server, "ppstructure": p_server, "tesseract": p_tesseract, "docling": p_docling, "glmocr": p_glmocr, "dots": p_dots, "marker": p_marker, "chandra": p_chandra, "mineru": p_mineru, "marker_vlm": p_marker_vlm}
 
-
-# ---- run / score ----------------------------------------------------------------------------------------
 
 def split_pages(split):
     return json.loads((ROOT / "perestruct_benchmark/split.json").read_text())[split]

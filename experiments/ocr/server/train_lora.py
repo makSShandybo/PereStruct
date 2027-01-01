@@ -1,6 +1,6 @@
 """LoRA fine-tuning of Qwen3-VL-8B-Instruct for block OCR of the PereStruct benchmark.
 
-  python train_lora.py --out runs/lora_r16                      # audited training blocks only
+  python train_lora.py --out runs/lora_r16
   python train_lora.py --out runs/lora_r16 --resume             # continue from the last checkpoint
 
 Checkpoints (adapter + optimizer + step) are written to <out>/last every --save-every optimizer steps;

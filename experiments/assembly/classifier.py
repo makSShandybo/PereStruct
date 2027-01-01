@@ -1,20 +1,15 @@
-"""Pair classifiers on benchmark / split (text↔text and title-aware), with and without the
-detector continuity embedding.
+"""Pair classifiers of the article assembly (text-text pairs and pairs with a title), with and without the
+visual embedding of the detector.
 
-Reproduces the feature set and hyper-parameters of perestruct_classifier_train (TF-IDF char_wb 2-4,
-15k features, 8 box coordinates, 20 geometric descriptors, 576-d embedding, 2 type flags for the
-title-aware model; XGBoost hist) with these documented differences:
-  * the split and the audited reference (text and article membership) of the benchmark;
-  * blocks without an article ("?") no longer form a pseudo-article of positives; orphan titles
-    are used as negatives, as the original code intended;
-  * when a page has fewer cross-article pairs than positives, all of them are used (no cross-page
-    negatives, whose "visual embedding" was a crop of an unrelated page region);
-  * features are stored sparse and the booster is trained with missing=0 (the dense float16 matrix
-    of the original does not fit in memory here); the same convention is used at inference.
+Features: TF-IDF of both texts (char_wb 2-4, 15k features), 8 box coordinates, 20 geometric descriptors,
+576-d embedding, optional separator-rule features, 2 type flags for pairs with a title. Model: XGBoost (hist).
+Positive pairs are blocks of one article; blocks without an article ("?") are used only in negative pairs.
+Negative pairs are sampled within the page. The feature matrix is sparse, zeros are treated as missing.
 
 Usage:
-  python experiments/assembly/classifier.py pairs                 # sample pairs, list embeddings still needed
-  python experiments/assembly/classifier.py train --emb work/emb
+  python experiments/assembly/classifier.py pairs                 # sample pairs, list the embeddings they need
+  python experiments/assembly/classifier.py lines                 # detect separator rules
+  python experiments/assembly/classifier.py train --emb work/emb [--sep]
 """
 import argparse
 import json
@@ -29,10 +24,8 @@ import scipy.sparse as sp
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-import os
-OWN = os.environ.get("PERESTRUCT_OWN") == "1"   # train / evaluate on the pipeline's own blocks (see own_blocks.py)
-DATASET = ROOT / "work/own/dataset_own.json" if OWN else ROOT / "perestruct_benchmark/dataset.json"
-OUT = ROOT / "work" / ("clf_own" if OWN else "clf")
+DATASET = ROOT / "perestruct_benchmark/dataset.json"
+OUT = ROOT / "work" / "clf"
 TEXT_TYPES = ("plain text", "title")
 VEC_CFG = dict(analyzer="char_wb", ngram_range=(2, 4), max_features=15000, min_df=3, max_df=0.85)
 XGB = {
@@ -45,7 +38,7 @@ XGB = {
 }
 
 
-SEP_FILE = ROOT / "work" / ("sep_own" if OWN else "sep") / "lines.json"
+SEP_FILE = ROOT / "work" / "sep" / "lines.json"
 SEP = None  # {page: {"h": [...], "v": [...]}} when separator-rule features are switched on
 
 
@@ -79,7 +72,7 @@ def cmd_lines(_):
 
 
 def load_pages():
-    """All 110 pages of benchmark (93 public + 17 unreleased training pages) and their split."""
+    """Pages of the benchmark and their split."""
     split = json.loads((ROOT / "perestruct_benchmark/split.json").read_text())
     part = {n: p for p in ("train", "val", "test") for n in split[p]}
     pages = {p["img_path"]: p for p in json.load(open(DATASET))["pages"]}
@@ -228,12 +221,12 @@ def cmd_train(a):
     keys = sorted(texts)
     row_of = {k: r for r, k in enumerate(keys)}
     report = {}
-    # memory/speed knobs; left unset they reproduce the published hyper-parameters exactly
+    # optional overrides for memory and speed
     extra = {k: v for k, v in (("max_bin", a.max_bin), ("max_cached_hist_node", a.max_cached_hist_node),
                                ("device", a.device), ("n_jobs", a.n_jobs), ("n_estimators", a.smoke_trees)) if v is not None}
     for kind in a.kinds:
         by = {s: {n: v for n, v in pairs[kind].items() if part[n] == s and v} for s in ("train", "val", "test")}
-        # as in the original: the vectoriser is fitted on the texts of the training pairs
+        # the vectoriser is fitted on the texts of the training pairs
         fit_texts = [texts[(n, x)] for n, v in by["train"].items() for i, j, _ in v for x in (i, j)]
         vec = TfidfVectorizer(**VEC_CFG).fit(fit_texts)
         tfidf = vec.transform([texts[k] for k in keys]).tocsr().astype(np.float32)
@@ -253,7 +246,7 @@ def cmd_train(a):
             report[tag] = res
             print(tag, json.dumps(res), flush=True)
             if a.smoke_trees:
-                continue  # memory/time probe only: nothing is saved
+                continue
             pickle.dump(model, open(OUT / f"{tag}_model.pkl", "wb"))
             pickle.dump(vec, open(OUT / f"{kind}_vectorizer.pkl", "wb"))
             mf = OUT / "metrics.json"
@@ -274,7 +267,7 @@ if __name__ == "__main__":
     t.add_argument("--device", help="cuda to train on a GPU")
     t.add_argument("--n-jobs", type=int)
     t.add_argument("--mem-limit-gb", type=float, default=22.0, help="abort above this resident memory")
-    t.add_argument("--smoke-trees", type=int, help="train only N trees and save nothing (memory/time probe)")
+    t.add_argument("--smoke-trees", type=int, help="train only N trees and save nothing")
     t.add_argument("--kinds", nargs="+", default=["text", "title"])
     t.add_argument("--sep", action="store_true", help="add separator-rule features (models are saved as *_sep)")
     sub.add_parser("lines")

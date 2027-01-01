@@ -1,4 +1,4 @@
-"""Shared pieces of the server-side OCR fine-tuning scripts (PyTorch + transformers + peft)."""
+"""Shared code of the OCR fine-tuning scripts (PyTorch + transformers + peft)."""
 import json
 from pathlib import Path
 
@@ -10,7 +10,7 @@ BASE_MODEL = "Qwen/Qwen3-VL-8B-Instruct"
 FT_PROMPT = ("Перепиши текст с изображения точно так, как он напечатан, одной строкой: слова, перенесённые "
              "на следующую строку, соединяй; орфографию, пунктуацию и регистр сохраняй. Ничего не исправляй "
              "и не добавляй. Выведи только текст.")
-# prompt of the zero-shot baseline (tools/ocr_bench.py); use it with --no-adapter runs
+# prompt of the zero-shot baseline (experiments/ocr/ocr_bench.py); use it with --no-adapter runs
 ZS_PROMPT = ("Перепиши текст с изображения точно так, как он напечатан: сохраняй орфографию, "
              "пунктуацию, регистр и разбиение на строки. Ничего не исправляй и не добавляй. "
              "Выведи только текст.")

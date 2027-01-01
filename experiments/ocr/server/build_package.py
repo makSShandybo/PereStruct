@@ -1,7 +1,6 @@
 """Build the self-contained package for OCR fine-tuning on a GPU server: work/ocr_ft/package/
 (scripts, page images, data/{train,valid,test}.jsonl with block boxes and reference text) and the archive
-work/server_packages/perestruct_ocr_ft.tar. Training rows cover all 87 training pages of benchmark
-(70 public + 17 unreleased; each row carries a "public" flag), so the archive must stay private.
+work/server_packages/perestruct_ocr_ft.tar.
 
 Usage: python experiments/ocr/server/build_package.py
 """
@@ -47,6 +46,7 @@ def main():
         (P / "data" / f"{k}.jsonl").write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in r) + "\n", encoding="utf-8")
         print(f"{k}: {len(r)} blocks, {len({x['page'] for x in r})} pages, {sum(len(x['text']) for x in r)} characters")
     tar = ROOT / "work" / "server_packages" / "perestruct_ocr_ft.tar"
+    tar.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(tar, "w") as t:
         t.add(P, arcname="perestruct_ocr_ft")
     print(tar.name, f"{tar.stat().st_size / 1e6:.0f} MB")

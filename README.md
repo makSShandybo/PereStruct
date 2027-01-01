@@ -1,11 +1,11 @@
 [![arXiv](https://img.shields.io/badge/arXiv-Paper-red?logo=arxiv&logoColor=red)](http://arxiv.org/abs/2606.07661)
 
-# PereStruct: a benchmark for article-level reconstruction of historical newspaper pages
+# PereStruct-Bench: a benchmark for article-level reconstruction of historical newspaper pages
 
-PereStruct is two things under one name:
+This repository contains:
 
-* **a benchmark**: scanned pages of Soviet newspapers of 1934-1969 (*Pravda*, *Izvestiya*, *Vechernyaya Moskva*, *Literaturnaya Gazeta*, *Moskovsky Komsomolets*) with block boxes and types, human-revised text of every block, expert block-to-article mappings and the reading order inside every article;
-* **a modular system** that runs locally and turns a page scan into its articles: layout detection, block recognition with a fine-tuned 8B vision-language model, and pairwise block linkage.
+* **PereStruct-Bench, a benchmark**: scanned pages of Soviet newspapers of 1934-1969 (*Pravda*, *Izvestiya*, *Vechernyaya Moskva*, *Literaturnaya Gazeta*, *Moskovsky Komsomolets*) with block boxes and types, human-revised text of every block, expert block-to-article mappings and the reading order inside every article;
+* **PereStruct, a modular system** that runs locally and turns a page scan into its articles: layout detection, block recognition with a fine-tuned 8B vision-language model, and pairwise block linkage.
 
 The task: the input is the page scan alone, the output is the list of the articles of the page as text. Systems are scored on the text of the articles.
 
@@ -15,17 +15,17 @@ The task: the input is the page scan alone, the output is the list of the articl
 
 Test part: 15 pages, 223 reference articles, one run per system; every setting was chosen on the 8 validation pages. *Article BLEU* compares every reference article with the most similar predicted article; *strict article BLEU* matches articles one to one and also penalises merged and spare articles.
 
-| System | Kind | Article BLEU | Strict article BLEU | Articles reconstructed | Page BLEU |
-|:---|:---|---:|---:|---:|---:|
-| Qwen4-Max | VLM | 0.832 | 0.725 | 79.7 % | 0.956 |
-| GPT-6.2 Sol | VLM | 0.831 | 0.723 | 77.4 % | 0.967 |
-| **PereStruct** | modular, local | 0.776 | 0.673 | 65.0 % | 0.956 |
-| dots.mocr + heading cut | parser, local | 0.776 | 0.627 | 66.9 % | 0.837 |
-| Claude Opus 5.5 | VLM | 0.761 | 0.733 | 71.6 % | 0.850 |
-| Gemini 4 Neon | VLM | 0.623 | 0.544 | 28.9 % | 0.774 |
-| Gemini 3.8 Flash | VLM | 0.608 | 0.567 | 35.7 % | 0.788 |
-| PaddleOCR-VL 1.6 + heading cut | parser, local | 0.596 | 0.450 | 24.4 % | 0.728 |
-| MinerU + heading cut | parser, local | 0.558 | 0.441 | 29.0 % | 0.779 |
+| System                         | Kind           | Article BLEU | Strict article BLEU | Articles reconstructed | Page BLEU |
+|:------------------------------ |:-------------- | ------------:| -------------------:| ----------------------:| ---------:|
+| Qwen4-Max                      | VLM            | 0.832        | 0.725               | 79.7 %                 | 0.956     |
+| GPT-6.2 Sol                    | VLM            | 0.831        | 0.723               | 77.4 %                 | 0.967     |
+| **PereStruct**                 | modular, local | 0.776        | 0.673               | 65.0 %                 | 0.956     |
+| dots.mocr + heading cut        | parser, local  | 0.776        | 0.627               | 66.9 %                 | 0.837     |
+| Claude Opus 5.5                | VLM            | 0.761        | 0.733               | 71.6 %                 | 0.850     |
+| Gemini 4 Neon                  | VLM            | 0.623        | 0.544               | 28.9 %                 | 0.774     |
+| Gemini 3.8 Flash               | VLM            | 0.608        | 0.567               | 35.7 %                 | 0.788     |
+| PaddleOCR-VL 1.6 + heading cut | parser, local  | 0.596        | 0.450               | 24.4 %                 | 0.728     |
+| MinerU + heading cut           | parser, local  | 0.558        | 0.441               | 29.0 %                 | 0.779     |
 
 The full table (eleven VLMs, ten parsers), confidence intervals, settings of every run and the failures are in
 [experiments/vlm/PROTOCOL.md](experiments/vlm/PROTOCOL.md) and [experiments/parsers/PROTOCOL.md](experiments/parsers/PROTOCOL.md).
@@ -43,7 +43,7 @@ PereStruct and dots.mocr cannot be separated on 15 pages (difference in article 
 
 ## Datasets
 
-* **PereStruct benchmark** (`perestruct_benchmark/`): 93 public pages, split into 70 training, 8 validation and 15 test pages (`split.json`). The data are released under CC BY 4.0.
+* **PereStruct-Bench** (`perestruct_benchmark/`): 93 public pages, split into 70 training, 8 validation and 15 test pages (`split.json`). The data are released under CC BY 4.0.
 * **Layout corpus**: 599 public pages in YOLO format for detector pre-training, on [Zenodo](https://zenodo.org/records/20607645).
 
 ![PereStruct Benchmark](media/bench.jpg)
@@ -68,7 +68,7 @@ PereStruct/
 │   └── split.json               # train / validation / test pages
 ├── experiments/                 # training, evaluation and run protocols
 │   ├── score.py                 # scores of every system in results/
-│   ├── outcomes.py              # what happens to every reference article (reconstructed, merged, split, lost)
+│   ├── outcomes.py              # what happens to every reference article (reconstructed, text errors, merged, split, lost)
 │   ├── export.py                # writes the answers of a system in the format of results/
 │   ├── system/                  # PereStruct on the benchmark pages
 │   ├── vlm/                     # vision-language models: runs, PROTOCOL.md
@@ -98,16 +98,17 @@ The weights of the fine-tuned recogniser are on Hugging Face: [makSShan/PereStru
 hf download makSShan/PereStruct --include "qwen3-vl-8b-ft-x1.5-mlx-4bit/*" --local-dir weights
 export PERESTRUCT_OCR_MODEL=$PWD/weights/qwen3-vl-8b-ft-x1.5-mlx-4bit
 ```
- The detector and the assembly models are in `perestruct/model/`.
+
+The detector and the assembly models are in `perestruct/model/`.
 
 ## Usage
 
 ```python
 from perestruct import parse_papers
 
-result_path = parse_papers(
+pages = parse_papers(
     images_dir="./data/newspapers",   # folder with page scans (.jpg)
-    output_dir="./results",           # final JSON and visualisations
+    output_dir="./output",            # final JSON and visualisations
     keep_intermediate=False,          # True keeps the JSON of every stage
 )
 ```
@@ -169,7 +170,7 @@ The final JSON file is a list of pages; every title and text block has the recog
 ```
 
 * `box_coord`: normalised coordinates, (0, 0) is the top-left corner; pixels are `x1 * w`, `y1 * h`.
-* `box_type`: `title`, `plain text`, `figure`, `figure caption` and a few rare types.
+* `box_type`: `title`, `plain text`, `figure`, `figure_caption` and a few rare types.
 * `article`: identifier of the article of the block; `?` marks blocks that belong to no article.
 * `text`: the raw OCR output the annotation started from, with line breaks.
 * `text_clean`: the reference text, human-revised: running text without the line breaks of the print.
@@ -178,7 +179,7 @@ The final JSON file is a list of pages; every title and text block has the recog
 
 ## Results of all systems
 
-`results/` holds the final answer of every system for every validation and test page, all in one format: `results/<system>/<page>.md` is the list of predicted articles of the page, separated by a line `=====` (headlines as Markdown headings). For the parsers the page Markdown is already cut into articles before every heading.
+`results/` holds the final answer of every system for every validation and test page, all in one format: `results/<system>/<page>.md` is the list of predicted articles of the page, separated by a line `=====` (headlines as Markdown headings). For the parsers the page Markdown is already cut into articles before every heading. The folder covers the 21 systems of the main comparison; additional runs are described in the protocols.
 
 ```bash
 python experiments/score.py test                 # all systems: article BLEU, strict article BLEU with intervals, page scores
@@ -186,9 +187,9 @@ python experiments/score.py test perestruct      # one system
 python experiments/outcomes.py test              # outcome of every reference article for the leading systems
 ```
 
-To compare a new system, write its answers to `results/<name>/` in the same format and run `score.py`.
+`outcomes.py` prints six classes: `ok` (reconstructed), `text` (text errors), `merged`, `split`, and `partial` and `missing`, which the paper reports together as lost.
 
-To run the systems of the paper again (their intermediate files go to `work/`, which is not in git):
+To compare a new system, write its answers to `results/<name>/` in the same format and run `score.py`.
 
 ```bash
 python experiments/system/evaluate.py run --split test && python experiments/export.py perestruct --split test
@@ -197,7 +198,9 @@ python experiments/export.py vlm --split test --run qwen__qwen4-max/p1_rlow --na
 python experiments/parsers/parsers_bench.py run --parser dots --split test && python experiments/export.py parser --split test --run dots --name dots.mocr
 ```
 
-Training code: `experiments/detector/` (detector fine-tuning), `experiments/ocr/server/` (LoRA fine-tuning of the recogniser), `experiments/assembly/` (pair classifiers, reading order).
+The open-source parsers are not installed by `requirements.txt`: each of them needs its own environment, which has to be prepared separately by the instructions of its authors. The expected locations and versions are listed in [experiments/parsers/PROTOCOL.md](experiments/parsers/PROTOCOL.md).
+
+Training code: `experiments/detector/` (detector fine-tuning), `experiments/ocr/server/` (LoRA fine-tuning of the recogniser), `experiments/assembly/` (pair classifiers, reading order). The released models were trained on 87 pages; 17 of them cannot be released, so retraining on the public data uses 70 pages and will not reproduce the weights exactly. The detector checkpoint from before the fine-tuning on the benchmark is not included; the final detector is `perestruct/model/layout_detector.pt`.
 
 ## YOLO Training Data
 
@@ -206,6 +209,7 @@ Pre-processed dataset for pre-training the layout detection model (DocLayout-YOL
 **Download:** [https://zenodo.org/records/20607645]
 
 The dataset is already split into `train/`, `val/`, and `test/` folders and formatted for YOLO training:
+
 ```
 yolo_dataset/
 ├── dataset.yaml         # Classes description 
@@ -225,8 +229,8 @@ yolo_dataset/
 
 ## Data Requirements
 
-*   **Images:** `.jpg`, `.jpeg` formats.
-*   **Text Language:** Russian (Soviet press).
+* **Images:** `.jpg`, `.jpeg` formats.
+* **Text Language:** Russian (Soviet press).
 
 ## License
 

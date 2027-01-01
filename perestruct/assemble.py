@@ -74,7 +74,7 @@ def _text_cues(a, b):
 
 class ArticleAssembler:
     def __init__(self, threshold=0.55, visual=True, sep=True, order_model=True, model_dir=MODEL_DIR, device=None):
-        """Defaults are the configuration selected on the validation pages of split: detector embedding
+        """Defaults are the configuration selected on the validation pages: detector embedding
         + separator-rule features, threshold 0.55 (0.50 for visual without separator features).
         order_model: order blocks inside an article with the pairwise model (needs visual and sep);
         otherwise blocks are sorted top to bottom, left to right."""

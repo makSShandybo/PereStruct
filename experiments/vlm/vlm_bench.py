@@ -1,11 +1,11 @@
-"""End-to-end baseline: a vision-language model gets the scan of a newspaper page and returns its articles.
+"""A vision-language model gets the scan of a newspaper page and returns its articles.
 
 One request per page through OpenRouter. The raw response of every request is stored in
 work/vlm/<model>/<prompt>/<page>.json (not in git); finished pages are skipped on a rerun.
 Scoring uses the same text-only metrics as the pipeline (experiments/system/evaluate.py, md_scores).
 
 The API key is taken from the environment variable OPENROUTER_API_KEY (or from .env in the repository
-root); it is never printed or stored.
+root).
 
   python experiments/vlm/vlm_bench.py run   --model google/gemini-3.8-flash --split val --pages 5.jpg
   python experiments/vlm/vlm_bench.py score --model google/gemini-3.8-flash --split val

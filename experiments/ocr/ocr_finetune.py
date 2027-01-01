@@ -1,11 +1,8 @@
-"""Fine-tuning data for block OCR (LoRA on Qwen3-VL-8B with mlx-vlm), from the frozen gold.
+"""Fine-tuning data for block OCR (LoRA on Qwen3-VL-8B with mlx-vlm).
 
-Training rows: text blocks of the 87 training pages of split. Validation rows:
-blocks of the 8 validation pages. Test pages are never touched here.
-
-The target is the gold text as stored: one line per block, words hyphenated across lines already joined,
-block-final hyphens kept. The prompt therefore asks for exactly that, and the same prompt must be used
-at inference with the adapter (ocr_bench.py model "qwen3-vl-8b-ft").
+Training rows are the text blocks of the training pages, validation rows those of the validation pages.
+The target is the reference text: one line per block, words hyphenated across lines joined. The same prompt
+must be used at inference.
 
   python experiments/ocr/ocr_finetune.py data --prep up2      # writes work/ocr_ft/data_up2/{train,valid}.jsonl
   python experiments/ocr/ocr_finetune.py cmd  --prep up2      # prints the training command

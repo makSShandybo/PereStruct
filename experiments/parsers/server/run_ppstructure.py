@@ -1,11 +1,11 @@
 """PP-StructureV3 on the benchmark pages (8 validation + 15 test scans, all public).
 
-    python run_ppstructure.py --pages 5.jpg   # one page (try this first)
+    python run_ppstructure.py --pages 5.jpg   # one page
     python run_ppstructure.py                 # all 23 pages, skips the ones already done
 
 Default pipeline of PaddleOCR 3.x; the only setting is the text recognition model, the East-Slavic one
 (eslav_PP-OCRv5_mobile_rec: Russian, Belarusian, Ukrainian, English), because the default model does not
-read Russian. On a 36 GB Mac the pipeline is killed for lack of memory (peak 63 GB on one page, CPU).
+read Russian. The scans are read from images/. Peak memory on CPU is about 63 GB for one page.
 For every page it writes results_ppstructure/<page>.json = {"text", "seconds", "error"} and keeps what
 the pipeline saved in raw_ppstructure/<page>/."""
 import argparse

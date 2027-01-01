@@ -1,12 +1,12 @@
-"""Run the (fine-tuned) model on benchmark blocks and write predictions in the format of tools/ocr_bench.py.
+"""Run the (fine-tuned) model on benchmark blocks and write predictions in the format of experiments/ocr/ocr_bench.py.
 
   python infer.py --adapter runs/lora_r16/best --name qwen3-vl-8b-ft --split valid
   python infer.py --no-adapter --name qwen3-vl-8b-fp-up2 --split valid      # zero-shot baseline, same weights
-  python infer.py --adapter runs/lora_r16/best --name qwen3-vl-8b-ft --split test   # once, after the choice on valid
+  python infer.py --adapter runs/lora_r16/best --name qwen3-vl-8b-ft --split test
 
 Output: pred/<name>/<page stem>.json = {block index: {"text": ..., "sec": ...}}; resumable.
-Copy pred/<name> into work/ocr/<name> of the main repository and score it with
-`python tools/ocr_bench.py score --splits val --models <name>`.
+Copy pred/<name> into work/ocr/<name> of the repository and score it with
+`python experiments/ocr/ocr_bench.py score --splits val --models <name>`.
 """
 import argparse
 import json

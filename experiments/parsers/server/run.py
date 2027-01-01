@@ -1,11 +1,11 @@
 """PaddleOCR-VL 1.6 on the benchmark pages (8 validation + 15 test scans, all public).
 
     python run.py                 # all 23 pages, skips the ones already done
-    python run.py --pages 5.jpg   # one page (try this first)
-    python run.py --server-url http://127.0.0.1:8118/v1   # recognition through a vLLM server (see README)
+    python run.py --pages 5.jpg   # one page
+    python run.py --server-url http://127.0.0.1:8118/v1   # recognition through a vLLM server
 
 Official pipeline with default settings (model card PaddlePaddle/PaddleOCR-VL-1.6, section "Usage"):
-PaddleOCRVL(pipeline_version="v1.6") -> predict -> save_to_markdown. Nothing is tuned.
+PaddleOCRVL(pipeline_version="v1.6") -> predict -> save_to_markdown. The scans are read from images/.
 For every page it writes work/<page>.json = {"text": page Markdown, "seconds": ..., "error": ...}
 and keeps everything the pipeline saved in raw/<page>/."""
 import argparse

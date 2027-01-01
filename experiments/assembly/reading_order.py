@@ -10,7 +10,7 @@ and successor accuracy (share of blocks whose predicted next block is the gold n
 
   python experiments/assembly/reading_order.py baseline
   python experiments/assembly/reading_order.py train [--novisual] [--sep]
-  python experiments/assembly/reading_order.py eval  [--novisual] [--sep] [--pred work/perestruct/test/04_articles.json]
+  python experiments/assembly/reading_order.py eval  [--novisual] [--sep] [--splits val test]
 """
 import argparse
 import json
@@ -92,7 +92,7 @@ def cmd_baseline(_):
     (OUT / "baseline.json").write_text(json.dumps(res, indent=1))
 
 
-# ---------------------------------------------------------------- pairwise model
+# Pairwise model
 def text_cues(a, b):
     """Continuity of the text across the block boundary a -> b (raw reference/OCR text, not lemmatised)."""
     ta, tb = (a.get("text_clean") or "").strip(), (b.get("text_clean") or "").strip()

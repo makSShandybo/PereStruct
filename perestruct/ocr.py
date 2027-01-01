@@ -149,7 +149,7 @@ def run_ocr(yolo_boxes_data, output_file=OUTPUT_JSON_PATH, backend="local-ft"):
     training pages, 4-bit) or "local" (the same model without fine-tuning)."""
     if backend == "local":
         return run_ocr_local(yolo_boxes_data, output_file=output_file)
-    if backend == "local-fp":  # the model WITHOUT fine-tuning, with the prompt and the 1.5x upscaling of the fine-tuned one
+    if backend == "local-fp":  # the model without fine-tuning, with the prompt and the 1.5x upscaling of the fine-tuned one
         return run_ocr_local(yolo_boxes_data, output_file=output_file, model_repo=LOCAL_OCR_MODEL,
                              prompt=FT_OCR_PROMPT, scale=FT_OCR_SCALE)
     if backend == "local-ft":

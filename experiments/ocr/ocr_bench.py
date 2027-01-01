@@ -1,9 +1,8 @@
-"""OCR of gold text blocks (benchmark) with open models, and scoring against the audited gold text.
+"""OCR of gold text blocks (benchmark) with open models, and scoring against the reference text.
 
 Input of every model is exactly what the pipeline sends to OCR: the crop of one block box.
 Outputs are cached per block in work/ocr/<model>/<page stem>.json, so runs are resumable.
 
-Run in the `perestruct-ocr` environment:
   python experiments/ocr/ocr_bench.py run --model paddleocr-vl --splits val
   python experiments/ocr/ocr_bench.py score --splits val
 """
@@ -15,7 +14,7 @@ import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-import importlib.util  # noqa: E402
+import importlib.util
 _spec = importlib.util.spec_from_file_location("textpost", ROOT / "perestruct" / "textpost.py")
 _textpost = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_textpost)
@@ -39,8 +38,7 @@ MODELS = {
     "glm-ocr": {"kind": "mlx", "repo": "mlx-community/GLM-OCR-bf16", "prompt": "Text Recognition:"},
     "qwen3-vl-8b": {"kind": "mlx", "repo": "mlx-community/Qwen3-VL-8B-Instruct-4bit", "prompt": GENERIC_PROMPT},
     "qwen3.8-27b": {"kind": "mlx", "repo": "mlx-community/Qwen3.8-27B-4bit", "prompt": GENERIC_PROMPT},
-    # LoRA fine-tune (crops x1.5) merged into the base model and quantised locally with mlx_vlm convert -q --q-bits 4;
-    # run with --prep up15, as in training
+    # fine-tuned on crops enlarged 1.5 times: run with --prep up15
     "qwen3-vl-8b-ft-x1.5-4bit": {"kind": "mlx", "repo": str(ROOT / "work/ocr_models/qwen3-vl-8b-ft-x1.5-4bit"), "prompt": FT_PROMPT},
 }
 
@@ -105,7 +103,7 @@ def prep_path(page, block, prep):
     return f
 
 
-# ---------------------------------------------------------------- backends
+# Backends
 def make_backend(name):
     cfg = MODELS[name]
     if cfg["kind"] == "tesseract":
@@ -165,7 +163,7 @@ def cmd_run(a):
             t = time.time()
             try:
                 txt = backend(prep_path(page, b, a.prep))
-            except Exception as e:  # keep going, record the failure
+            except Exception as e:  # the failure is recorded
                 txt, done[k] = None, {"error": repr(e)[:300]}
             if txt is not None:
                 done[k] = {"text": txt, "sec": round(time.time() - t, 3)}
@@ -176,7 +174,7 @@ def cmd_run(a):
         print(f"{a.model} {page['img_path']}: {n} new blocks in {time.time() - t0:.0f}s", flush=True)
 
 
-# ---------------------------------------------------------------- scoring
+# Scoring
 def strict(t):
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", t or "")).strip()
 

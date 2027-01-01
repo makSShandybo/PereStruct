@@ -9,14 +9,13 @@ singleton clusters. On this mapping we report
   * coverage: share of gold text blocks that were found;
   * article grouping: ARI / B-cubed / pairwise F1 over gold blocks that belong to a gold article;
   * text: CER / WER of the predicted block text against the gold text, over gold blocks whose predicted
-    block is matched one-to-one (IoU >= 0.5); and page-level character recall is left to the
-    article-level text metrics (command `text`).
+    block is matched one-to-one (IoU >= 0.5).
 
   python experiments/system/evaluate.py run --split test
   python experiments/system/evaluate.py score --split test
   python experiments/system/evaluate.py order --split test
   python experiments/system/evaluate.py text --split test
-  python experiments/system/evaluate.py md --split test      # BLEU / ROUGE per article and per page 
+  python experiments/system/evaluate.py md --split test      # BLEU / ROUGE per article and per page
 """
 import argparse
 import json
@@ -245,8 +244,7 @@ _MD = {}
 
 
 def md_scores(ref, hyp):
-    """BLEU / ROUGE-1 / ROUGE-2 / ROUGE-L (F1) of one page (same tokenizer,
-    same libraries), at two levels. `ref` and `hyp` are lists of article texts (Markdown); only text is
+    """BLEU / ROUGE-1 / ROUGE-2 / ROUGE-L (F1) of one page at two levels. `ref` and `hyp` are lists of article texts (Markdown); only text is
     used, so the function applies to any system, with or without boxes.
 
     article: every gold article is compared with the predicted article that is most similar to it (maximum
@@ -312,23 +310,22 @@ def md_scores(ref, hyp):
 
 
 def md_scores_1to1(ref, hyp):
-    """Article scores with a one-to-one matching (added on 30 November 2026, after the test runs; the scores
-    of md_scores are unchanged and stay the main ones).
+    """Article scores with a one-to-one matching.
 
     md_scores lets several gold articles take the same predicted article and ignores predicted articles that
     no gold article takes, so neither a merge of two articles nor spare output costs anything by itself.
     Here every predicted article can be given to one gold article only: the assignment that maximises the
     total unigram F1 (Hungarian algorithm; pairs without a common word are left unmatched). A gold article
-    without a partner scores 0. No parameter is tuned. Same cleaning, tokenizer and libraries as md_scores.
+    without a partner scores 0. Same cleaning, tokenizer and libraries as md_scores.
       bleu_1to1 / rougeL_1to1: sum over the matched pairs divided by the number of gold articles
-             (a merge now costs: only one of the merged gold articles keeps the predicted one);
+             (a merge costs: only one of the merged gold articles keeps the predicted one);
       ok90_1to1: share of gold articles whose partner has ROUGE-L F1 >= 0.90;
       *_sym:  the same sums divided by max(gold, predicted): spare predicted articles cost as well.
     Returns the scores of one page."""
     import re
     from collections import Counter
     from scipy.optimize import linear_sum_assignment
-    md_scores(["a"], ["a"])  # makes sure the tokenizer and the scorers are loaded
+    md_scores(["a"], ["a"])  # loads the tokenizer and the scorers
     tok = _MD["tok"]
     clean = lambda t: " ".join(re.sub(r"[*_~`#]", "", t).split())
     ref, hyp = [clean(x) for x in ref], [clean(x) for x in hyp]
