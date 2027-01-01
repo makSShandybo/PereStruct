@@ -1,0 +1,7 @@
+torch>=2.4
+torchvision
+transformers>=4.57
+peft>=0.13
+accelerate
+pillow
+bitsandbytes  # only for --load-4bit
